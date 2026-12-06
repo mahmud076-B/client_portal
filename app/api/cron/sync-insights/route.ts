@@ -105,7 +105,8 @@ export async function GET(request: Request) {
                         const { data: dbCampaigns, error: dbCampError } = await supabase
                             .from('campaigns')
                             .select('id, meta_campaign_id')
-                            .eq('ad_account_id', adAccount.id);
+                            .eq('ad_account_id', adAccount.id)
+                            .is('archived_at', null);
 
                         if (dbCampError) {
                             throw new Error(`Failed to fetch DB campaigns: ${dbCampError.message}`);
@@ -409,7 +410,8 @@ export async function GET(request: Request) {
                             const { data: dbCampaigns, error: campError } = await supabase
                                 .from('campaigns')
                                 .select('id, meta_campaign_id')
-                                .eq('ad_account_id', adAccount.id);
+                                .eq('ad_account_id', adAccount.id)
+                                .is('archived_at', null);
 
                             if (campError) {
                                 throw new Error(`Failed to fetch db campaigns: ${campError.message}`);

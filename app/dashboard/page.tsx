@@ -27,7 +27,7 @@ export default async function DashboardPage(
   //    client, so the query does not need the profile first).
   const [session, { data: campaigns }] = await Promise.all([
     requireAuth().catch(() => null),
-    supabase.from('campaigns').select('*'),
+    supabase.from('campaigns').select('*').is('archived_at', null),
   ]);
   if (!session) redirect('/login');
   const { profile, client } = session;

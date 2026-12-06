@@ -108,7 +108,8 @@ export async function snapshotAccountCampaigns(
     const { data: campaigns, error } = await supabase
       .from('campaigns')
       .select('id, name, objective, optimization_goal, status, effective_status, end_time, lifetime_budget')
-      .eq('ad_account_id', adAccountId);
+      .eq('ad_account_id', adAccountId)
+      .is('archived_at', null);
     if (error) throw error;
 
     const snapshot: AccountSnapshot = new Map();
@@ -323,7 +324,8 @@ export async function buildAccountPerformanceEvents(
   const { data: campaigns, error } = await supabase
     .from('campaigns')
     .select('id, name, objective, optimization_goal, status, effective_status, start_time, end_time, daily_budget, lifetime_budget')
-    .eq('ad_account_id', params.adAccountId);
+    .eq('ad_account_id', params.adAccountId)
+    .is('archived_at', null);
   if (error) throw error;
   const live = (campaigns || []).filter((c) => deriveDeliveryStatus(c, now).isLive);
   if (live.length === 0) return [];
