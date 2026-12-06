@@ -276,6 +276,15 @@ export class MetaServerClient {
         }
     }
 
+    /** Ad sets of ONE campaign (just the fields that decide its Result type). */
+    async getCampaignAdSets(metaCampaignId: string): Promise<{ optimization_goal?: string | null; status?: string | null; effective_status?: string | null }[]> {
+        const res = await this.fetch(`/${metaCampaignId}/adsets`, {
+            fields: 'optimization_goal,status,effective_status',
+            limit: '200',
+        });
+        return Array.isArray(res?.data) ? res.data : [];
+    }
+
     /**
      * Retrieves and normalizes full campaign metadata for an ad account.
      * Semantic alias for getCampaigns() — used in the metadata refresh cron step

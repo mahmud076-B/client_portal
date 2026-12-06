@@ -26,10 +26,11 @@ export async function findInsightGap(
     let { data: campaigns, error } = await supabase
         .from('campaigns')
         .select(`${base}, insights_backfilled_through`)
-        .eq('ad_account_id', params.adAccountId);
+        .eq('ad_account_id', params.adAccountId)
+        .is('archived_at', null);
     if (error) {
         // Migration 20261127000000 not applied yet.
-        ({ data: campaigns, error } = (await supabase.from('campaigns').select(base).eq('ad_account_id', params.adAccountId)) as any);
+        ({ data: campaigns, error } = (await supabase.from('campaigns').select(base).eq('ad_account_id', params.adAccountId).is('archived_at', null)) as any);
     }
     if (error || !campaigns?.length) return null;
 
@@ -78,7 +79,8 @@ export async function planHistoricalSync(
         const { data } = await supabase
             .from('campaigns')
             .select('id, status, effective_status')
-            .eq('ad_account_id', params.adAccountId);
+            .eq('ad_account_id', params.adAccountId)
+            .is('archived_at', null);
         campaignIds = (data || [])
             .filter((c) => (c.effective_status || c.status || '').toUpperCase() === 'ACTIVE')
             .map((c) => c.id);

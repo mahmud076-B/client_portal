@@ -155,6 +155,22 @@ export function resolveResultSpec(objective?: string | null, optimizationGoal?: 
     return null;
 }
 
+/**
+ * The campaign-level optimization_goal: the most common goal among the campaign's live ad sets
+ * (any ad set if none is live). Shared by the cron metadata refresh and campaign registration so a
+ * newly added campaign gets its Result type immediately instead of waiting for the next sync.
+ */
+export function pickOptimizationGoal(
+    adSets: { optimization_goal?: string | null; status?: string | null; effective_status?: string | null }[]
+): string | null {
+    const live = adSets.filter((a) => a.effective_status === 'ACTIVE' || a.status === 'ACTIVE');
+    const counts = new Map<string, number>();
+    for (const a of live.length ? live : adSets) {
+        if (a.optimization_goal) counts.set(a.optimization_goal, (counts.get(a.optimization_goal) || 0) + 1);
+    }
+    return [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+}
+
 type ActionStat = { action_type?: string; value?: string | number };
 
 const MESSAGING_FALLBACK_OBJECTIVES = new Set(['', 'OUTCOME_ENGAGEMENT', 'POST_ENGAGEMENT', 'MESSAGES', 'OUTCOME_LEADS', 'OUTCOME_SALES', 'OUTCOME_TRAFFIC']);

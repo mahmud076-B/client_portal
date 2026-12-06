@@ -19,8 +19,8 @@ async function loadCounts(organizationId: string | null) {
     const [clients, accounts, campaigns, activeRows] = await Promise.all([
       supabase.from('clients').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
       supabase.from('ad_accounts').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
-      supabase.from('campaigns').select('id, ad_accounts!inner(organization_id)', { count: 'exact', head: true }).eq('ad_accounts.organization_id', organizationId),
-      supabase.from('campaigns').select('status, effective_status, start_time, end_time, ad_accounts!inner(organization_id)').eq('ad_accounts.organization_id', organizationId),
+      supabase.from('campaigns').select('id, ad_accounts!inner(organization_id)', { count: 'exact', head: true }).eq('ad_accounts.organization_id', organizationId).is('archived_at', null),
+      supabase.from('campaigns').select('status, effective_status, start_time, end_time, ad_accounts!inner(organization_id)').eq('ad_accounts.organization_id', organizationId).is('archived_at', null),
     ]);
     // "Active" = actually delivering, from the shared status function (same as every other screen).
     const active = (activeRows.data || []).filter((c) => deriveDeliveryStatus(c).isLive).length;

@@ -2,17 +2,21 @@
 
 import { useState } from 'react';
 import { deriveDeliveryStatus, objectiveLabel } from '@/lib/meta/results';
-import { discoverCampaigns, registerCampaign, assignCampaign } from './actions';
+import { splitByArchived } from '@/lib/campaigns/archive';
+import { discoverCampaigns, registerCampaign, assignCampaign, removeCampaign, restoreCampaign } from './actions';
 
 export default function CampaignsManager({
     localAdAccountId,
     localClients,
-    registeredCampaigns
+    registeredCampaigns: allCampaigns
 }: {
     localAdAccountId: string;
     localClients: any[];
     registeredCampaigns: any[];
 }) {
+    const { tracked: registeredCampaigns, removed: removedCampaigns } = splitByArchived(allCampaigns);
+    const [busyId, setBusyId] = useState<string | null>(null);
+    const [showRemoved, setShowRemoved] = useState(false);
     const [discovering, setDiscovering] = useState(false);
     const [availableCampaigns, setAvailableCampaigns] = useState<any[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -55,6 +59,20 @@ export default function CampaignsManager({
             setError('An unexpected error occurred while registering. Please try again.');
         } finally {
             setRegistering(null);
+        }
+    };
+
+    const handleArchive = async (campaign: any, archive: boolean) => {
+        if (archive && !window.confirm(`Remove "${campaign.name}" from the portal?\n\nIt disappears from the client dashboard and the admin lists and stops syncing. Its history is kept, the Meta campaign is not touched, and you can restore it any time.`)) return;
+        setBusyId(campaign.id);
+        setError(null);
+        try {
+            const result = await (archive ? removeCampaign : restoreCampaign)(campaign.id);
+            if (!result.success) setError(result.error || 'Something went wrong. Please try again.');
+        } catch {
+            setError('An unexpected error occurred. Please try again.');
+        } finally {
+            setBusyId(null);
         }
     };
 
@@ -126,6 +144,7 @@ export default function CampaignsManager({
                         <ul role="list" className="divide-y divide-gray-100/50">
                             {availableCampaigns.map((campaign) => {
                                 const isRegistered = registeredCampaigns.some(rc => rc.meta_campaign_id === campaign.meta_campaign_id);
+                                const removedRow = removedCampaigns.find(rc => rc.meta_campaign_id === campaign.meta_campaign_id);
 
                                 return (
                                     <li key={campaign.meta_campaign_id} className="hover:bg-purple-50/20 transition-colors">
@@ -158,7 +177,15 @@ export default function CampaignsManager({
                                                 </div>
                                             </div>
                                             <div className="mt-3 sm:mt-0 sm:ml-5 flex-shrink-0">
-                                                {isRegistered ? (
+                                                {removedRow ? (
+                                                    <button
+                                                        onClick={() => handleArchive(removedRow, false)}
+                                                        disabled={busyId === removedRow.id}
+                                                        className="inline-flex items-center px-3 py-1.5 border border-gray-200 text-xs font-bold rounded-lg text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
+                                                    >
+                                                        {busyId === removedRow.id ? 'Restoring...' : 'Removed · Restore'}
+                                                    </button>
+                                                ) : isRegistered ? (
                                                     <span className="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-bold rounded-lg text-gray-500 bg-gray-100 shadow-inner">
                                                         Registered
                                                     </span>
@@ -216,7 +243,14 @@ export default function CampaignsManager({
                                                         </span>
                                                     </div>
                                                 </div>
-                                                <div className="flex-shrink-0">
+                                                <div className="flex-shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                                    <button
+                                                        onClick={() => handleArchive(campaign, true)}
+                                                        disabled={busyId === campaign.id}
+                                                        className="inline-flex items-center justify-center px-3 py-2 text-xs font-bold rounded-lg border border-gray-200 text-gray-600 bg-white hover:bg-red-50 hover:text-red-700 hover:border-red-200 disabled:opacity-50 transition-colors"
+                                                    >
+                                                        {busyId === campaign.id ? 'Removing...' : 'Remove'}
+                                                    </button>
                                                     {isAssigned ? (
                                                         <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
                                                             <div className="h-6 w-6 rounded bg-purple-100 text-[#6F42C1] flex items-center justify-center text-xs font-bold">
@@ -267,6 +301,40 @@ export default function CampaignsManager({
                             })}
                         </ul>
                     </div>
+                </div>
+            )}
+
+            {removedCampaigns.length > 0 && (
+                <div className="mt-6">
+                    <button
+                        onClick={() => setShowRemoved(v => !v)}
+                        className="text-xs font-bold text-gray-500 hover:text-gray-800 uppercase tracking-wider"
+                    >
+                        {showRemoved ? 'Hide' : 'Show'} removed campaigns ({removedCampaigns.length})
+                    </button>
+                    {showRemoved && (
+                        <div className="mt-3 bg-white border border-gray-200 rounded-xl overflow-hidden">
+                            <ul role="list" className="divide-y divide-gray-100">
+                                {removedCampaigns.map((campaign) => (
+                                    <li key={campaign.id} className="px-4 py-3 sm:px-5 flex items-center justify-between gap-4">
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-bold text-gray-500 truncate">{campaign.name}</p>
+                                            <p className="mt-1 text-xs text-gray-400">
+                                                Removed {new Date(campaign.archived_at).toLocaleDateString()} · hidden from the portal, history kept
+                                            </p>
+                                        </div>
+                                        <button
+                                            onClick={() => handleArchive(campaign, false)}
+                                            disabled={busyId === campaign.id}
+                                            className="flex-shrink-0 inline-flex items-center px-3 py-2 text-xs font-bold rounded-lg border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
+                                        >
+                                            {busyId === campaign.id ? 'Restoring...' : 'Restore'}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

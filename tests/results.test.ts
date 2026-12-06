@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeResult, objectiveLabel, resolveResultSpec, resolveResultSpecForData } from '@/lib/meta/results';
+import { computeResult, objectiveLabel, pickOptimizationGoal, resolveResultSpec, resolveResultSpecForData } from '@/lib/meta/results';
 
 const act = (pairs: Record<string, number>) => Object.entries(pairs).map(([action_type, value]) => ({ action_type, value: String(value) }));
 
@@ -91,5 +91,27 @@ describe('computeResult', () => {
     const r = computeResult(resolveResultSpec('MESSAGES')!, [{ date: 'd', actions: [] }], { totalSpend: 5 });
     expect(r.total).toBe(0);
     expect(r.costPerResult).toBeNull();
+  });
+});
+
+describe('pickOptimizationGoal (newly registered campaign gets its Result type at once)', () => {
+  it('Rong Berong: OUTCOME_ENGAGEMENT + ad set CONVERSATIONS with zero data is Messages, not Post engagements', () => {
+    const goal = pickOptimizationGoal([{ optimization_goal: 'CONVERSATIONS', status: 'ACTIVE', effective_status: 'ACTIVE' }]);
+    expect(goal).toBe('CONVERSATIONS');
+    expect(resolveResultSpecForData('OUTCOME_ENGAGEMENT', goal, [])?.key).toBe('messaging');
+    expect(objectiveLabel('OUTCOME_ENGAGEMENT', goal)).toBe('Messages');
+  });
+
+  it('without the goal, an engagement campaign with no data yet falls back to Post engagements (the bug)', () => {
+    expect(resolveResultSpecForData('OUTCOME_ENGAGEMENT', null, [])?.key).toBe('post_engagement');
+  });
+
+  it('prefers the goal of live ad sets, then the most common one', () => {
+    expect(pickOptimizationGoal([
+      { optimization_goal: 'POST_ENGAGEMENT', effective_status: 'PAUSED', status: 'PAUSED' },
+      { optimization_goal: 'CONVERSATIONS', effective_status: 'ACTIVE', status: 'ACTIVE' },
+    ])).toBe('CONVERSATIONS');
+    expect(pickOptimizationGoal([{ optimization_goal: 'PAGE_LIKES', status: 'PAUSED' }])).toBe('PAGE_LIKES');
+    expect(pickOptimizationGoal([])).toBeNull();
   });
 });

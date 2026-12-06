@@ -10,6 +10,7 @@ import { MetaInsightsClient } from '@/lib/meta/server/insights';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { toInsightRow, upsertInsightRows } from '@/lib/meta/server/insight-rows';
 import { dayIn } from '@/lib/dates';
+import { pickOptimizationGoal } from '@/lib/meta/results';
 
 /**
  * Discovers Ad Accounts using the connected Meta API.
@@ -238,6 +239,16 @@ export async function registerCampaign(metaCampaignId: string, localAdAccountId:
             return { success: false, error: 'This campaign could not be verified with Meta or does not belong to the selected Ad Account.' };
         }
 
+        // The ad set optimization_goal decides the Result type (Messages vs Post engagement vs ...).
+        // OUTCOME_ENGAGEMENT alone is ambiguous, and a brand-new campaign has no data to infer it from,
+        // so read it now instead of waiting for the next metadata refresh. Non-fatal: the cron fills it later.
+        let optimizationGoal: string | null = null;
+        try {
+            optimizationGoal = pickOptimizationGoal(await metaClient.getCampaignAdSets(targetCampaign.meta_campaign_id));
+        } catch (e: any) {
+            console.warn(`[registerCampaign] ad set goal lookup failed: ${e?.message || e}`);
+        }
+
         // 4. Insert into local `campaigns` table
         // Note: RLS now explicitly allows INSERT for admins where ad_account belongs to their org.
         const { error: insertError } = await supabase
@@ -249,6 +260,8 @@ export async function registerCampaign(metaCampaignId: string, localAdAccountId:
                 status: targetCampaign.status || 'UNKNOWN',
                 effective_status: targetCampaign.effective_status || null,
                 objective: targetCampaign.objective || null,
+                ...(optimizationGoal ? { optimization_goal: optimizationGoal } : {}),
+                archived_at: null, // re-adding a removed campaign restores the existing row
                 buying_type: targetCampaign.buying_type || null,
                 daily_budget: targetCampaign.daily_budget,
                 lifetime_budget: targetCampaign.lifetime_budget,
@@ -285,6 +298,50 @@ export async function registerCampaign(metaCampaignId: string, localAdAccountId:
 }
 
 /**
+ * Soft remove / restore: sets or clears campaigns.archived_at. History is kept and the Meta campaign
+ * is never touched. The campaign must sit under an ad account of the admin's organization.
+ */
+async function setCampaignArchived(localCampaignId: string, archived: boolean) {
+    try {
+        const { profile } = await requireAdmin();
+        const supabase = await createClient();
+
+        const { data: campaign } = await supabase
+            .from('campaigns')
+            .select('id, ad_accounts!inner(organization_id)')
+            .eq('id', localCampaignId)
+            .eq('ad_accounts.organization_id', profile.organization_id)
+            .maybeSingle();
+        if (!campaign) return { success: false, error: 'The selected campaign is not available to your organization.' };
+
+        const { error } = await supabase
+            .from('campaigns')
+            .update({ archived_at: archived ? new Date().toISOString() : null })
+            .eq('id', localCampaignId);
+        if (error) {
+            console.error('setCampaignArchived error:', error.message);
+            return { success: false, error: `Failed to ${archived ? 'remove' : 'restore'} the campaign.` };
+        }
+
+        revalidatePath('/admin/meta');
+        revalidatePath('/admin/clients');
+        revalidatePath('/admin/dashboard');
+        revalidatePath('/dashboard');
+        return { success: true };
+    } catch (error: any) {
+        return { success: false, error: error?.message || 'An unexpected server error occurred.' };
+    }
+}
+
+export async function removeCampaign(localCampaignId: string) {
+    return setCampaignArchived(localCampaignId, true);
+}
+
+export async function restoreCampaign(localCampaignId: string) {
+    return setCampaignArchived(localCampaignId, false);
+}
+
+/**
  * Assigns a registered campaign to a specific client.
  */
 export async function assignCampaign(localCampaignId: string, localClientId: string) {
@@ -311,6 +368,7 @@ export async function assignCampaign(localCampaignId: string, localClientId: str
             .from('campaigns')
             .select('id')
             .eq('id', localCampaignId)
+            .is('archived_at', null)
             .single();
 
         if (campaignError || !campaign) {

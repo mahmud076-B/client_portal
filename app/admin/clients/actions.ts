@@ -247,6 +247,7 @@ export async function assignCampaign(clientId: string, campaignId: string) {
       .select('id, ad_accounts!inner(organization_id)')
       .eq('id', campaignId)
       .eq('ad_accounts.organization_id', organizationId)
+      .is('archived_at', null)
       .single();
 
     if (campaignError || !campaign) return { error: 'Invalid campaign or unauthorized.' };

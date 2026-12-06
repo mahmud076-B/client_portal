@@ -59,6 +59,7 @@ export async function listCampaigns(scope: Scope, opts: { clientId?: string; cam
   let query = scope.supabase
     .from('campaigns')
     .select('id, name, objective, optimization_goal, status, effective_status, daily_budget, lifetime_budget, start_time, end_time, ad_account_id, updated_at')
+    .is('archived_at', null)
     .order('start_time', { ascending: false, nullsFirst: false });
 
   if (opts.campaignIds) query = query.in('id', opts.campaignIds);
@@ -99,6 +100,7 @@ export async function getCampaignMetrics(
     .from('campaigns')
     .select('id, name, objective, optimization_goal, status, effective_status, start_time, end_time, lifetime_budget, daily_budget, ad_account_id')
     .eq('id', opts.campaignId)
+    .is('archived_at', null)
     .maybeSingle();
   if (!campaign) return { error: 'Campaign not found or not accessible for this user.' };
 
@@ -168,6 +170,7 @@ export async function getRecentEvents(
       .limit(isAdmin(scope.profile) ? limit * 3 : limit);
     // Server-side scoping (RLS enforces the same; this keeps queries index-backed and explicit).
     if (clientScoped && !isAdmin(scope.profile) && scope.profile.client_id) q = q.eq('client_id', scope.profile.client_id);
+    q = q.is('campaigns.archived_at', null); // events of removed campaigns stay hidden
     if (opts.campaignId) q = q.eq('campaign_id', opts.campaignId);
     if (opts.campaignIds) q = q.in('campaign_id', opts.campaignIds);
     if (opts.sinceHours) q = q.gte('occurred_at', new Date(Date.now() - opts.sinceHours * 3600_000).toISOString());
@@ -179,10 +182,10 @@ export async function getRecentEvents(
     opts = { ...opts, campaignIds: opts.campaignIds ? opts.campaignIds.filter((id) => ids.includes(id)) : ids };
     if (opts.campaignIds!.length === 0) return { events: [] };
   }
-  let { data, error } = await build('id, campaign_id, client_id, event_key, event_type, severity, title, body, metadata, occurred_at, campaigns(name)', true);
+  let { data, error } = await build('id, campaign_id, client_id, event_key, event_type, severity, title, body, metadata, occurred_at, campaigns!inner(name)', true);
   if (error && /client_id|event_key/.test(error.message)) {
     // Migration 20261126000000 not applied yet: legacy columns only.
-    ({ data, error } = await build('id, campaign_id, event_type, severity, title, body, metadata, occurred_at, campaigns(name)', false));
+    ({ data, error } = await build('id, campaign_id, event_type, severity, title, body, metadata, occurred_at, campaigns!inner(name)', false));
   }
   if (error) {
     // 42P01 / PGRST205: table not created yet (migration pending).
@@ -217,7 +220,8 @@ export async function getPerformanceSnapshot(scope: Scope, opts: { limit?: numbe
   if (opts.campaignIds && opts.campaignIds.length === 0) return [];
   let cq = scope.supabase
     .from('campaigns')
-    .select('id, name, objective, optimization_goal, status, effective_status, start_time, end_time, daily_budget, lifetime_budget, ad_account_id');
+    .select('id, name, objective, optimization_goal, status, effective_status, start_time, end_time, daily_budget, lifetime_budget, ad_account_id')
+    .is('archived_at', null);
   if (opts.campaignIds) cq = cq.in('id', opts.campaignIds);
   const { data: campaigns } = await cq;
   const live = (campaigns || []).filter((c) => deriveDeliveryStatus(c).isLive).slice(0, opts.limit ?? 8);

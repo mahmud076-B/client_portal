@@ -38,6 +38,7 @@ export default async function ClientsPage() {
       .from('campaigns')
       .select('id, name, status, effective_status, start_time, end_time, ad_accounts!inner(organization_id, currency)')
       .eq('ad_accounts.organization_id', profile.organization_id)
+      .is('archived_at', null)
       .order('name'),
     supabase
       .from('campaign_assignments')
@@ -48,7 +49,8 @@ export default async function ClientsPage() {
         campaigns!inner(name, status, meta_campaign_id),
         clients!inner(organization_id)
       `)
-      .eq('clients.organization_id', profile.organization_id),
+      .eq('clients.organization_id', profile.organization_id)
+      .is('campaigns.archived_at', null),
   ]);
 
   if (error) {
