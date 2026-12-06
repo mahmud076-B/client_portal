@@ -10,6 +10,7 @@ import { MetaInsightsClient } from '@/lib/meta/server/insights';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { toInsightRow, upsertInsightRows } from '@/lib/meta/server/insight-rows';
 import { dayIn } from '@/lib/dates';
+import { pickOptimizationGoal } from '@/lib/meta/results';
 
 /**
  * Discovers Ad Accounts using the connected Meta API.
@@ -238,6 +239,16 @@ export async function registerCampaign(metaCampaignId: string, localAdAccountId:
             return { success: false, error: 'This campaign could not be verified with Meta or does not belong to the selected Ad Account.' };
         }
 
+        // The ad set optimization_goal decides the Result type (Messages vs Post engagement vs ...).
+        // OUTCOME_ENGAGEMENT alone is ambiguous, and a brand-new campaign has no data to infer it from,
+        // so read it now instead of waiting for the next metadata refresh. Non-fatal: the cron fills it later.
+        let optimizationGoal: string | null = null;
+        try {
+            optimizationGoal = pickOptimizationGoal(await metaClient.getCampaignAdSets(targetCampaign.meta_campaign_id));
+        } catch (e: any) {
+            console.warn(`[registerCampaign] ad set goal lookup failed: ${e?.message || e}`);
+        }
+
         // 4. Insert into local `campaigns` table
         // Note: RLS now explicitly allows INSERT for admins where ad_account belongs to their org.
         const { error: insertError } = await supabase
@@ -249,6 +260,7 @@ export async function registerCampaign(metaCampaignId: string, localAdAccountId:
                 status: targetCampaign.status || 'UNKNOWN',
                 effective_status: targetCampaign.effective_status || null,
                 objective: targetCampaign.objective || null,
+                ...(optimizationGoal ? { optimization_goal: optimizationGoal } : {}),
                 buying_type: targetCampaign.buying_type || null,
                 daily_budget: targetCampaign.daily_budget,
                 lifetime_budget: targetCampaign.lifetime_budget,

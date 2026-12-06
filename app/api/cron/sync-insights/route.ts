@@ -5,6 +5,7 @@ import { MetaServerClient } from '@/lib/meta/server/client';
 import { rebaseSnapshotTotals, recordCampaignEvents, snapshotAccountCampaigns } from '@/lib/events/campaign-events';
 import { isIsoDay, markBackfilled, planHistoricalSync } from '@/lib/meta/server/backfill';
 import { toInsightRow, upsertInsightRows } from '@/lib/meta/server/insight-rows';
+import { pickOptimizationGoal } from '@/lib/meta/results';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // Allow 5 minutes for syncing
@@ -216,12 +217,7 @@ export async function GET(request: Request) {
                             // optimization_goal drives the "Result" metric (Ads Manager semantics): use the most
                             // common goal among the campaign's live ad sets (any ad set if none is live).
                             const campAdSets = accountAdSets.filter((as: any) => as.campaign_id === metaCampaign.meta_campaign_id);
-                            const liveAdSets = campAdSets.filter((as: any) => as.effective_status === 'ACTIVE' || as.status === 'ACTIVE');
-                            const goalCounts = new Map<string, number>();
-                            for (const as of (liveAdSets.length ? liveAdSets : campAdSets)) {
-                                if (as.optimization_goal) goalCounts.set(as.optimization_goal, (goalCounts.get(as.optimization_goal) || 0) + 1);
-                            }
-                            const optimizationGoal = [...goalCounts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+                            const optimizationGoal = pickOptimizationGoal(campAdSets);
 
                             // Most campaigns are scheduled at the AD SET level (campaign stop_time stays null),
                             // so a finished campaign would otherwise show "Active" forever. If the campaign has no
